@@ -41,6 +41,16 @@ public class MainActivity extends Activity {
     }
     void heading(String s){TextView t=tv(s,14,GOLD);t.setTypeface(null,Typeface.BOLD);t.setPadding(0,20,0,10);content.addView(t);}
     TextView label(String s){TextView t=tv(s,12,MUTED);t.setPadding(0,5,0,5);return t;}
+    EditText marketEdit(String hint,String val){
+        AutoCompleteTextView e=new AutoCompleteTextView(this);
+        e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint(hint);e.setTextSize(14);e.setPadding(14,10,14,10);e.setBackground(shape(PANEL,Color.rgb(87,69,39)));
+        if(val!=null)e.setText(val);
+        e.setThreshold(0);
+        e.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,MarketCatalog.NAMES));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=9;content.addView(e,p);
+        e.setOnClickListener(v->e.showDropDown());
+        return e;
+    }
     EditText edit(String hint,String val){EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint(hint);e.setTextSize(14);e.setPadding(14,10,14,10);e.setBackground(shape(PANEL,Color.rgb(87,69,39)));if(val!=null)e.setText(val);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=9;content.addView(e,p);return e;}
     Button btn(String text,Runnable action){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextColor(Color.BLACK);b.setTextSize(13);b.setTypeface(null,Typeface.BOLD);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=8;content.addView(b,p);b.setOnClickListener(v->action.run());return b;}
     void card(String text){TextView t=tv(text,13,WHITE);t.setPadding(15,14,15,14);t.setBackground(shape(PANEL,Color.rgb(83,66,38)));content.addView(t);}
@@ -52,7 +62,7 @@ public class MainActivity extends Activity {
         LinearLayout hero=column();hero.setPadding(17,18,17,18);hero.setBackground(shape(PANEL,Color.rgb(121,91,43)));content.addView(hero);
         hero.addView(tv("TOTAL ARSIP TERSIMPAN",10,GOLD));TextView big=tv(String.valueOf(count),36,WHITE);big.setTypeface(null,Typeface.BOLD);hero.addView(big);hero.addView(tv(markets+" pasaran tercatat di perangkat",12,MUTED));
         heading("INPUT HASIL KELUARAN");
-        marketField=edit("Nama pasaran, contoh: Singapore",null);
+        marketField=marketEdit("Pilih / ketik nama pasaran",null);
         dateField=edit("Tanggal YYYY-MM-DD",new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date()));
         numberField=edit("Angka 2D / 3D / 4D (nol di depan boleh)",null);numberField.setInputType(2);
         btn("SIMPAN HASIL",()->saveDraw());
@@ -81,7 +91,7 @@ public class MainActivity extends Activity {
 
     void showAnalysis(){
         base("STATISTIK DESKRIPTIF","ANALISIS DATA","Hitungan berdasarkan arsip yang tersimpan, bukan prediksi.");
-        EditText market=edit("Nama pasaran (kosong = semua)",activeMarket.equals("Semua pasaran")?"":activeMarket);
+        EditText market=marketEdit("Nama pasaran (kosong = semua)",activeMarket.equals("Semua pasaran")?"":activeMarket);
         btn("HITUNG ULANG",()->{activeMarket=market.getText().toString().trim().isEmpty()?"Semua pasaran":market.getText().toString().trim();showAnalysis();});
         String where=activeMarket.equals("Semua pasaran")?"":" WHERE market LIKE ?";String[] args=where.isEmpty()?null:new String[]{"%"+activeMarket+"%"};
         Cursor c=db.getReadableDatabase().rawQuery("SELECT number FROM draws"+where,args);int total=c.getCount();int[][] freq=new int[4][10];int[] positionTotals=new int[4];int len2=0,len3=0,len4=0;
