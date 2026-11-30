@@ -20,7 +20,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     static final int PICK_CSV=41, CREATE_CSV=42;
     static final int BG=Color.rgb(12,12,14), PANEL=Color.rgb(27,26,24), GOLD=Color.rgb(226,183,91), WHITE=Color.rgb(245,241,232), MUTED=Color.rgb(166,160,148);
-    DB db; LinearLayout root, content; TextView countView, statusView; EditText marketField,dateField,numberField,urlField,filterField; String activeMarket="Semua pasaran";
+    DB db; LinearLayout root, content; TextView countView, statusView; EditText marketField,dateField,numberField,urlField,filterField,fromDateField,toDateField,candidateLimitField; String activeMarket="Semua pasaran",filterFrom="",filterTo=""; int candidateLimit=10;
     android.content.SharedPreferences prefs;
 
     @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);db=new DB(this);prefs=getSharedPreferences("settings",0);seedNovemberData();showHome();}
@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint(hint);e.setTextSize(14);e.setPadding(14,10,14,10);e.setBackground(shape(PANEL,Color.rgb(87,69,39)));
         if(val!=null)e.setText(val);
         e.setThreshold(0);
-        e.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,MarketCatalog.NAMES));
+        ArrayList<String> options=new ArrayList<>();options.add("Semua pasaran");options.addAll(Arrays.asList(MarketCatalog.NAMES));e.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,options));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=9;content.addView(e,p);
         e.setOnClickListener(v->e.showDropDown());
         return e;
@@ -77,47 +77,108 @@ public class MainActivity extends Activity {
     long insert(String m,String d,String n){ContentValues c=new ContentValues();c.put("market",m);c.put("draw_date",d);c.put("number",n);return db.getWritableDatabase().insertWithOnConflict("draws",null,c,SQLiteDatabase.CONFLICT_IGNORE);}
     int scalar(String q){Cursor c=db.getReadableDatabase().rawQuery(q,null);int x=0;if(c.moveToFirst())x=c.getInt(0);c.close();return x;}
 
+    void datePicker(EditText field){
+        Calendar cal=Calendar.getInstance();
+        try{String v=field.getText().toString().trim();if(validDate(v)){cal.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(v));}}catch(Exception ignored){}
+        new DatePickerDialog(this,(view,y,m,d)->field.setText(String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d)),cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH)).show();
+    }
+    void addDateFilters(){
+        heading("FILTER RENTANG TANGGAL");
+        fromDateField=edit("Dari tanggal (YYYY-MM-DD)",filterFrom);
+        toDateField=edit("Sampai tanggal (YYYY-MM-DD)",filterTo);
+        fromDateField.setFocusable(false);toDateField.setFocusable(false);
+        fromDateField.setOnClickListener(v->datePicker(fromDateField));toDateField.setOnClickListener(v->datePicker(toDateField));
+        LinearLayout quick=row();quick.setPadding(0,0,0,8);content.addView(quick);
+        String[] labels={"7 HARI","30 HARI","BULAN INI","3 BULAN","1 TAHUN","SEMUA"};
+        for(String label:labels){TextView b=tv(label,9,GOLD);b.setGravity(Gravity.CENTER);b.setPadding(7,10,7,10);b.setBackground(shape(PANEL,Color.rgb(87,69,39)));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(2,0,2,0);quick.addView(b,p);b.setOnClickListener(v->applyDatePreset(label));}
+    }
+    void applyDatePreset(String preset){
+        if(preset.equals("SEMUA")){filterFrom="";filterTo="";}
+        else{
+            Calendar end=Calendar.getInstance(),start=Calendar.getInstance();
+            if(preset.equals("7 HARI"))start.add(Calendar.DAY_OF_YEAR,-6);
+            else if(preset.equals("30 HARI"))start.add(Calendar.DAY_OF_YEAR,-29);
+            else if(preset.equals("BULAN INI"))start.set(Calendar.DAY_OF_MONTH,1);
+            else if(preset.equals("3 BULAN"))start.add(Calendar.MONTH,-3);
+            else if(preset.equals("1 TAHUN"))start.add(Calendar.YEAR,-1);
+            filterFrom=new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(start.getTime());
+            filterTo=new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(end.getTime());
+        }
+        if(fromDateField!=null)fromDateField.setText(filterFrom);if(toDateField!=null)toDateField.setText(filterTo);
+    }
+    boolean readDateFilters(){
+        String a=fromDateField==null?"":fromDateField.getText().toString().trim();
+        String b=toDateField==null?"":toDateField.getText().toString().trim();
+        if((!a.isEmpty()&&!validDate(a))||(!b.isEmpty()&&!validDate(b))||(!a.isEmpty()&&!b.isEmpty()&&a.compareTo(b)>0)){toast("Periksa rentang tanggal. Format harus YYYY-MM-DD.");return false;}
+        filterFrom=a;filterTo=b;return true;
+    }
+    String filterSql(boolean includeMarket){
+        StringBuilder w=new StringBuilder(" WHERE 1=1");
+        if(includeMarket&&!activeMarket.equals("Semua pasaran"))w.append(" AND market=?");
+        if(!filterFrom.isEmpty())w.append(" AND draw_date>=?");
+        if(!filterTo.isEmpty())w.append(" AND draw_date<=?");
+        return w.toString();
+    }
+    String[] filterArgs(boolean includeMarket){
+        ArrayList<String>a=new ArrayList<>();if(includeMarket&&!activeMarket.equals("Semua pasaran"))a.add(activeMarket);
+        if(!filterFrom.isEmpty())a.add(filterFrom);if(!filterTo.isEmpty())a.add(filterTo);
+        return a.isEmpty()?null:a.toArray(new String[0]);
+    }
+
     void showHistory(){
-        base("ARSIP LOKAL","RIWAYAT DATA","Cari, saring, dan kelola catatan keluaran.");
-        filterField=edit("Filter pasaran (kosong = semua)",activeMarket.equals("Semua pasaran")?"":activeMarket);
-        btn("TERAPKAN FILTER",()->{activeMarket=filterField.getText().toString().trim().isEmpty()?"Semua pasaran":filterField.getText().toString().trim();showHistory();});
+        base("ARSIP LOKAL","RIWAYAT DATA","Riwayat terpisah berdasarkan pasaran dan rentang tanggal.");
+        EditText market=marketEdit("Pilih pasaran (Semua pasaran)",activeMarket);
+        addDateFilters();
+        btn("TERAPKAN FILTER",()->{activeMarket=market.getText().toString().trim().isEmpty()?"Semua pasaran":market.getText().toString().trim();if(readDateFilters())showHistory();});
         btn("EKSPOR SEMUA DATA KE CSV",()->exportCsv());
-        Cursor c;if(activeMarket.equals("Semua pasaran"))c=db.getReadableDatabase().rawQuery("SELECT _id,market,draw_date,number FROM draws ORDER BY draw_date DESC,_id DESC LIMIT 500",null);else c=db.getReadableDatabase().rawQuery("SELECT _id,market,draw_date,number FROM draws WHERE market LIKE ? ORDER BY draw_date DESC,_id DESC LIMIT 500",new String[]{"%"+activeMarket+"%"});
+        Cursor c=db.getReadableDatabase().rawQuery("SELECT _id,market,draw_date,number FROM draws"+filterSql(true)+" ORDER BY draw_date DESC,_id DESC LIMIT 500",filterArgs(true));
         heading("HASIL TERSIMPAN (maks. 500 terbaru)");
-        if(c.getCount()==0)card("Belum ada data untuk filter ini.");
+        if(c.getCount()==0)card("Belum ada data untuk pasaran dan rentang tanggal ini.");
         while(c.moveToNext()){final long id=c.getLong(0);String m=c.getString(1),d=c.getString(2),n=c.getString(3);LinearLayout item=column();item.setPadding(13,12,13,12);item.setBackground(shape(PANEL,Color.rgb(78,63,38)));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=7;content.addView(item,p);item.addView(tv(m+"   •   "+d,11,GOLD));TextView val=tv(n,24,WHITE);val.setTypeface(null,Typeface.BOLD);item.addView(val);TextView del=tv("HAPUS CATATAN",10,MUTED);del.setPadding(0,6,0,0);item.addView(del);del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("Hapus catatan "+m+" / "+d+" / "+n+"?").setNegativeButton("Batal",null).setPositiveButton("Hapus",(a,b)->{db.getWritableDatabase().delete("draws","_id=?",new String[]{String.valueOf(id)});showHistory();}).show());}
         c.close();
     }
 
     void showAnalysis(){
-        base("STATISTIK DESKRIPTIF","ANALISIS DATA","Hitungan berdasarkan arsip yang tersimpan, bukan prediksi.");
-        EditText market=marketEdit("Nama pasaran (kosong = semua)",activeMarket.equals("Semua pasaran")?"":activeMarket);
-        btn("HITUNG ULANG",()->{activeMarket=market.getText().toString().trim().isEmpty()?"Semua pasaran":market.getText().toString().trim();showAnalysis();});
-        String where=activeMarket.equals("Semua pasaran")?"":" WHERE market LIKE ?";String[] args=where.isEmpty()?null:new String[]{"%"+activeMarket+"%"};
+        base("STATISTIK DESKRIPTIF","ANALISIS DATA","Analisis arsip berdasarkan pasaran dan tanggal yang dipilih; bukan prediksi.");
+        EditText market=marketEdit("Pilih pasaran (Semua pasaran)",activeMarket);
+        addDateFilters();
+        heading("JUMLAH KANDIDAT");
+        candidateLimitField=edit("Jumlah kandidat per jenis (1–1000)",String.valueOf(candidateLimit));candidateLimitField.setInputType(2);
+        btn("HITUNG ULANG",()->{
+            activeMarket=market.getText().toString().trim().isEmpty()?"Semua pasaran":market.getText().toString().trim();
+            if(!readDateFilters())return;
+            String v=candidateLimitField.getText().toString().trim();
+            if(!v.matches("\\d{1,4}")||Integer.parseInt(v)<1||Integer.parseInt(v)>1000){toast("Jumlah kandidat harus 1 sampai 1000.");return;}
+            candidateLimit=Integer.parseInt(v);showAnalysis();
+        });
+        String where=filterSql(true);String[] args=filterArgs(true);
         Cursor c=db.getReadableDatabase().rawQuery("SELECT number FROM draws"+where,args);int total=c.getCount();int[][] freq=new int[4][10];int[] positionTotals=new int[4];int len2=0,len3=0,len4=0;
         while(c.moveToNext()){String n=c.getString(0);if(n.length()==2)len2++;if(n.length()==3)len3++;if(n.length()==4)len4++;for(int pos=0;pos<n.length();pos++){int bucket=4-n.length()+pos;int digit=n.charAt(pos)-'0';if(bucket>=0&&bucket<4&&digit>=0&&digit<=9){freq[bucket][digit]++;positionTotals[bucket]++;}}}c.close();
-        card("TOTAL DATA: "+total+"\n2D: "+len2+"   •   3D: "+len3+"   •   4D: "+len4);
+        card("PASARAN: "+activeMarket+"\nPERIODE: "+(filterFrom.isEmpty()?"awal arsip":filterFrom)+" s/d "+(filterTo.isEmpty()?"hari ini":filterTo)+"\nTOTAL DATA: "+total+"\n2D: "+len2+"   •   3D: "+len3+"   •   4D: "+len4);
         heading("FREKUENSI PER POSISI ANGKA");
-        for(int b=0;b<4;b++){if(positionTotals[b]==0)continue;String title=b==0?"Posisi ribuan (4D)":b==1?"Posisi ratusan (3D/4D)":b==2?"Posisi puluhan (2D/3D/4D)":"Posisi satuan";StringBuilder s=new StringBuilder(title+"\n");for(int d=0;d<=9;d++)s.append(d).append(": ").append(freq[b][d]).append("   ");card(s.toString());}
+        for(int b=0;b<4;b++){if(positionTotals[b]==0)continue;String title=b==0?"Posisi ribuan (4D)":b==1?"Posisi ratusan (3D/4D)":b==2?"Posisi puluhan (2D/3D/4D)":"Posisi satuan";StringBuilder x=new StringBuilder(title+"\n");for(int d=0;d<=9;d++)x.append(d).append(": ").append(freq[b][d]).append("   ");card(x.toString());}
         heading("DIGIT PALING SERING (GABUNGAN POSISI)");int[] all=new int[10];for(int b=0;b<4;b++)for(int d=0;d<10;d++)all[d]+=freq[b][d];StringBuilder ranking=new StringBuilder();for(int k=0;k<10;k++){int best=-1,bi=-1;for(int d=0;d<10;d++)if(all[d]>best){best=all[d];bi=d;}if(bi<0)break;ranking.append(k+1).append(". Digit ").append(bi).append(" — ").append(best).append(" kali\n");all[bi]=-1;}card(ranking.length()==0?"Belum ada data.":ranking.toString());
-        heading("KANDIDAT STATISTIK PER PASARAN");
-        card("Pasaran aktif: "+activeMarket+"\nKandidat dihitung hanya dari riwayat pasaran terpilih, dengan bobot lebih besar pada data terbaru. Ini simulasi statistik, bukan ramalan pasti.");
-        if(total==0){card("Belum ada riwayat untuk pasaran ini. Impor atau masukkan hasil terlebih dahulu.");}
-        else {for(int len:new int[]{2,3,4}){heading("KANDIDAT "+len+"D");card(buildCandidates(activeMarket,len));}}
+        heading("DAFTAR KANDIDAT EKSPERIMENTAL");
+        card("Jumlah ditampilkan: "+candidateLimit+" kandidat untuk setiap jenis 2D, 3D, dan 4D. Urutan dihitung dari frekuensi historis tertimbang, bukan peluang menang dan tidak menjamin hasil.");
+        if(total==0)card("Belum ada riwayat untuk filter ini. Impor atau masukkan hasil terlebih dahulu.");
+        else for(int len:new int[]{2,3,4}){heading("DAFTAR "+len+"D");card(buildCandidates(activeMarket,len,candidateLimit,filterFrom,filterTo));}
     }
 
-    String buildCandidates(String market,int len){
-        String sql=market.equals("Semua pasaran")?"SELECT number FROM draws ORDER BY draw_date DESC,_id DESC LIMIT 500":"SELECT number FROM draws WHERE market=? ORDER BY draw_date DESC,_id DESC LIMIT 500";
-        Cursor c=db.getReadableDatabase().rawQuery(sql,market.equals("Semua pasaran")?null:new String[]{market});
+    String buildCandidates(String market,int len,int limit,String from,String to){
+        StringBuilder sql=new StringBuilder("SELECT number FROM draws WHERE 1=1");ArrayList<String> args=new ArrayList<>();
+        if(!market.equals("Semua pasaran")){sql.append(" AND market=?");args.add(market);}
+        if(from!=null&&!from.isEmpty()){sql.append(" AND draw_date>=?");args.add(from);}
+        if(to!=null&&!to.isEmpty()){sql.append(" AND draw_date<=?");args.add(to);}
+        sql.append(" ORDER BY draw_date DESC,_id DESC LIMIT 10000");
+        Cursor c=db.getReadableDatabase().rawQuery(sql.toString(),args.isEmpty()?null:args.toArray(new String[0]));
         double[][] weights=new double[4][10];int rows=0;
         while(c.moveToNext()){String n=c.getString(0);if(n==null||n.length()<2||n.length()>4)continue;double w=Math.pow(0.985,rows++);for(int p=0;p<n.length();p++){int bucket=4-n.length()+p;int digit=n.charAt(p)-'0';if(bucket>=0&&bucket<4&&digit>=0&&digit<=9)weights[bucket][digit]+=w;}}
         c.close();if(rows==0)return "Belum ada data.";
         double[][] prob=new double[len][10];
         for(int p=0;p<len;p++){int bucket=4-len+p;double sum=0;for(int d=0;d<10;d++)sum+=weights[bucket][d]+0.25;for(int d=0;d<10;d++)prob[p][d]=(weights[bucket][d]+0.25)/sum;}
-        ArrayList<String> candidates=new ArrayList<>();ArrayList<Double> scores=new ArrayList<>();
-        int max=(int)Math.pow(10,len);
-        for(int value=0;value<max;value++){String number=String.format(Locale.US,"%0"+len+"d",value);double score=0;for(int p=0;p<len;p++)score+=Math.log(prob[p][number.charAt(p)-'0']);int at=0;while(at<scores.size()&&scores.get(at)>=score)at++;if(at<5){scores.add(at,score);candidates.add(at,number);if(candidates.size()>5){candidates.remove(5);scores.remove(5);}}}
-        StringBuilder out=new StringBuilder("Berdasarkan "+rows+" catatan terbaru\n");for(int i=0;i<candidates.size();i++)out.append(i+1).append(".  ").append(candidates.get(i)).append("\n");return out.toString();
+        ArrayList<String> candidates=new ArrayList<>();ArrayList<Double> scores=new ArrayList<>();int max=(int)Math.pow(10,len);
+        for(int value=0;value<max;value++){String number=String.format(Locale.US,"%0"+len+"d",value);double score=0;for(int p=0;p<len;p++)score+=Math.log(prob[p][number.charAt(p)-'0']);int at=0;while(at<scores.size()&&scores.get(at)>=score)at++;if(at<limit){scores.add(at,score);candidates.add(at,number);if(candidates.size()>limit){candidates.remove(limit);scores.remove(limit);}}}
+        StringBuilder out=new StringBuilder("Dihitung dari "+rows+" catatan yang lolos filter.\n");for(int i=0;i<candidates.size();i++)out.append(i+1).append(".  ").append(candidates.get(i)).append("\n");return out.toString();
     }
 
     void showSimulation(){
