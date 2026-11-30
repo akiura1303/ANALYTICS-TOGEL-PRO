@@ -90,6 +90,24 @@ public class MainActivity extends Activity {
         heading("FREKUENSI PER POSISI ANGKA");
         for(int b=0;b<4;b++){if(positionTotals[b]==0)continue;String title=b==0?"Posisi ribuan (4D)":b==1?"Posisi ratusan (3D/4D)":b==2?"Posisi puluhan (2D/3D/4D)":"Posisi satuan";StringBuilder s=new StringBuilder(title+"\n");for(int d=0;d<=9;d++)s.append(d).append(": ").append(freq[b][d]).append("   ");card(s.toString());}
         heading("DIGIT PALING SERING (GABUNGAN POSISI)");int[] all=new int[10];for(int b=0;b<4;b++)for(int d=0;d<10;d++)all[d]+=freq[b][d];StringBuilder ranking=new StringBuilder();for(int k=0;k<10;k++){int best=-1,bi=-1;for(int d=0;d<10;d++)if(all[d]>best){best=all[d];bi=d;}if(bi<0)break;ranking.append(k+1).append(". Digit ").append(bi).append(" — ").append(best).append(" kali\n");all[bi]=-1;}card(ranking.length()==0?"Belum ada data.":ranking.toString());
+        heading("KANDIDAT STATISTIK PER PASARAN");
+        card("Pasaran aktif: "+activeMarket+"\nKandidat dihitung hanya dari riwayat pasaran terpilih, dengan bobot lebih besar pada data terbaru. Ini simulasi statistik, bukan ramalan pasti.");
+        if(total==0){card("Belum ada riwayat untuk pasaran ini. Impor atau masukkan hasil terlebih dahulu.");}
+        else {for(int len:new int[]{2,3,4}){heading("KANDIDAT "+len+"D");card(buildCandidates(activeMarket,len));}}
+    }
+
+    String buildCandidates(String market,int len){
+        String sql=market.equals("Semua pasaran")?"SELECT number FROM draws ORDER BY draw_date DESC,_id DESC LIMIT 500":"SELECT number FROM draws WHERE market=? ORDER BY draw_date DESC,_id DESC LIMIT 500";
+        Cursor c=db.getReadableDatabase().rawQuery(sql,market.equals("Semua pasaran")?null:new String[]{market});
+        double[][] weights=new double[4][10];int rows=0;
+        while(c.moveToNext()){String n=c.getString(0);if(n==null||n.length()<2||n.length()>4)continue;double w=Math.pow(0.985,rows++);for(int p=0;p<n.length();p++){int bucket=4-n.length()+p;int digit=n.charAt(p)-'0';if(bucket>=0&&bucket<4&&digit>=0&&digit<=9)weights[bucket][digit]+=w;}}
+        c.close();if(rows==0)return "Belum ada data.";
+        double[][] prob=new double[len][10];
+        for(int p=0;p<len;p++){int bucket=4-len+p;double sum=0;for(int d=0;d<10;d++)sum+=weights[bucket][d]+0.25;for(int d=0;d<10;d++)prob[p][d]=(weights[bucket][d]+0.25)/sum;}
+        ArrayList<String> candidates=new ArrayList<>();ArrayList<Double> scores=new ArrayList<>();
+        int max=(int)Math.pow(10,len);
+        for(int value=0;value<max;value++){String number=String.format(Locale.US,"%0"+len+"d",value);double score=0;for(int p=0;p<len;p++)score+=Math.log(prob[p][number.charAt(p)-'0']);int at=0;while(at<scores.size()&&scores.get(at)>=score)at++;if(at<5){scores.add(at,score);candidates.add(at,number);if(candidates.size()>5){candidates.remove(5);scores.remove(5);}}}
+        StringBuilder out=new StringBuilder("Berdasarkan "+rows+" catatan terbaru\n");for(int i=0;i<candidates.size();i++)out.append(i+1).append(".  ").append(candidates.get(i)).append("\n");return out.toString();
     }
 
     void showSimulation(){
