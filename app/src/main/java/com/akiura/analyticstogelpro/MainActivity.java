@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     DB db; LinearLayout root, content; TextView countView, statusView; EditText marketField,dateField,numberField,urlField,filterField; String activeMarket="Semua pasaran";
     android.content.SharedPreferences prefs;
 
-    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);db=new DB(this);prefs=getSharedPreferences("settings",0);showHome();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);db=new DB(this);prefs=getSharedPreferences("settings",0);seedNovemberData();showHome();}
     TextView tv(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
     GradientDrawable shape(int color,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(18);d.setStroke(1,stroke);return d;}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
@@ -139,6 +139,17 @@ public class MainActivity extends Activity {
         btn("EKSPOR CADANGAN CSV",()->exportCsv());
         btn("HAPUS SELURUH DATA",()->new AlertDialog.Builder(this).setMessage("Semua riwayat lokal akan dihapus permanen. Lanjutkan?").setNegativeButton("Batal",null).setPositiveButton("Hapus",(a,b)->{db.getWritableDatabase().delete("draws",null,null);showSettings();}).show());
         heading("TENTANG");card("ANALYTICS TOGEL PRO\nBlack Gold Edition\nVersi 1.0.0\nData tersimpan lokal pada perangkat. Statistik hanya bersifat deskriptif.");
+    }
+
+    void seedNovemberData(){
+        if(prefs.getBoolean("november_2026_seeded",false))return;
+        try{
+            InputStream in=getAssets().open("november_2026_history.csv");
+            BufferedReader reader=new BufferedReader(new InputStreamReader(in,"UTF-8"));
+            int added=importCsv(reader);reader.close();in.close();
+            prefs.edit().putBoolean("november_2026_seeded",true).apply();
+            android.util.Log.i("AnalyticsTogelPro","Seeded November 2026 history: "+added);
+        }catch(Exception e){android.util.Log.e("AnalyticsTogelPro","History seed failed",e);}
     }
 
     void pickCsv(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,PICK_CSV);}
